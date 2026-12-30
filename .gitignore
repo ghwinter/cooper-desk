@@ -1,0 +1,22 @@
+# Public source is opt-in. Local configuration, credentials and builds stay out.
+*
+!/.gitignore
+!/.gitattributes
+!/Cargo.toml
+!/Cargo.lock
+!/build.ps1
+!/README.md
+!/SECURITY.md
+!/LICENSE
+!/.cargo/
+!/.cargo/config.toml
+!/src/
+!/src/*.rs
+!/scripts/
+!/scripts/check-public.ps1
+!/.githooks/
+!/.githooks/pre-commit
+!/.github/
+!/.github/workflows/
+!/.github/workflows/ci.yml
+*.local.*

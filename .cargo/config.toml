@@ -1,0 +1,3 @@
+[target.x86_64-pc-windows-msvc]
+# MSVC can emit PDBs for the executable and host tools even with debug = 0.
+rustflags = ["-C", "link-arg=/DEBUG:NONE"]

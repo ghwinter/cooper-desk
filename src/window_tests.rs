@@ -1,0 +1,126 @@
+//! Native, hidden GPUI smoke test. No stored accounts, network, or external credentials.
+use crate::{Mailbox, Screen, Source, access::Method, account::Account, mailbox};
+use gpui_kit::{
+    AppContext, Bounds, QuitMode, WindowBounds, WindowOptions,
+    component::{Theme, ThemeMode},
+    px, size,
+};
+use std::{cell::Cell, rc::Rc};
+
+fn example(label: &str) -> Account {
+    Account {
+        address: format!("{label}@example.org"),
+        id: format!("inb_{label}"),
+        key: Default::default(),
+    }
+}
+
+#[test]
+#[ignore = "needs a Windows desktop session"]
+fn native_login_switch_and_draft_isolation() {
+    let done = Rc::new(Cell::new(false));
+    let finished = done.clone();
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .with_quit_mode(QuitMode::Explicit)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            Theme::change(ThemeMode::Light, None, cx);
+            let opening = gpui_kit::open_window(
+                WindowOptions {
+                    show: false,
+                    focus: false,
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                        None,
+                        size(px(850.), px(550.)),
+                        cx,
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| Mailbox::new(Source::Demo, window, cx)),
+            );
+            cx.spawn(async move |cx| {
+                let (handle, view) = opening.await.expect("native test window");
+                handle
+                    .update(cx, |_, window, cx| {
+                        window.draw(cx).clear(cx);
+                        // Start in Demo to bypass the normal credential loader completely.
+                        for method in [Method::File, Method::Windows, Method::Paste] {
+                            view.update(cx, |mail, cx| {
+                                mail.source = Source::Local;
+                                mail.login(method, window, cx);
+                                let Screen::Login(form) = &mail.screen else {
+                                    panic!("login")
+                                };
+                                assert_eq!(
+                                    form.input.read(cx).presentation().is_masked(),
+                                    method == Method::Paste
+                                );
+                            });
+                            window.draw(cx).clear(cx);
+                        }
+                        view.update(cx, |mail, _| {
+                            mail.screen = Screen::Choose {
+                                choices: vec![(example("one"), true), (example("two"), true)],
+                                remember: false,
+                            };
+                        });
+                        window.draw(cx).clear(cx);
+                        view.update(cx, |mail, cx| {
+                            mail.finish_add(window, cx);
+                            assert!(mail.reader.is_none());
+                            mail.manage(None, cx);
+                        });
+                        window.draw(cx).clear(cx);
+                        view.update(cx, |mail, cx| {
+                            mail.open_profile(1, window, cx);
+                            let account = mail.profiles.active().unwrap();
+                            assert_eq!(account.id, "inb_two");
+                            let mut page = mailbox::sample(false, None);
+                            page.messages[0].inbox_id = account.id.clone();
+                            mail.folder.apply(false, 0, None, page);
+                            mail.select(0, window, cx);
+                        });
+                        window.draw(cx).clear(cx);
+                        view.update(cx, |mail, cx| {
+                            mail.write_reply(window, cx);
+                            mail.compose
+                                .as_ref()
+                                .unwrap()
+                                .input
+                                .update(cx, |input, cx| {
+                                    input.set_value("仅用于离线检查", window, cx)
+                                });
+                            mail.preview(cx);
+                            assert!(mail.compose.as_ref().unwrap().review.reviewing);
+                        });
+                        window.draw(cx).clear(cx);
+                        view.update(cx, |mail, cx| {
+                            mail.toggle_draft(cx);
+                            mail.open_profile(1, window, cx);
+                            assert_eq!(mail.profiles.active().unwrap().id, "inb_two");
+                            mail.toggle_draft(cx);
+                            mail.cancel(cx);
+                            assert!(mail.compose.as_ref().unwrap().discarding);
+                            mail.cancel(cx);
+                            mail.open_profile(1, window, cx);
+                            assert!(mail.folder.current().is_none() && mail.reader.is_none());
+                            assert_eq!(mail.profiles.active().unwrap().id, "inb_one");
+                            mail.manage(Some(0), cx);
+                        });
+                        window.draw(cx).clear(cx);
+                        view.update(cx, |mail, cx| {
+                            mail.remove_profile(0, window, cx);
+                            assert_eq!(mail.profiles.items.len(), 1);
+                        });
+                        window.remove_window();
+                    })
+                    .expect("exercise hidden window");
+                finished.set(true);
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    assert!(done.get());
+}
