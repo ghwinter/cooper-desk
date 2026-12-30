@@ -33,7 +33,7 @@ $box = (Invoke-CooperDemo -Options @('accounts')).accounts[0].id
 $page = Invoke-CooperDemo -Options @('list','--account',$box,'--folder','inbox')
 $id = $page.messages[0].id
 $item = Invoke-CooperDemo -Options @('read','--account',$box,'--message',$id)
-$reply = Invoke-CooperDemo -Options @('draft','--account',$box,'--message',$id,'--stdin') -Body '收到，谢谢。'
+$reply = Invoke-CooperDemo -Options @('draft','--account',$box,'--message',$id,'--stdin') -Body 'Demo draft 01'
 $draft = $reply.draft.draft_id
 $preview = Invoke-CooperDemo -Options @('show','--account',$box,'--draft',$draft)
 $preview.draft.to

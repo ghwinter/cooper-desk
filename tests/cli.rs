@@ -56,7 +56,7 @@ impl Demo {
                 "msg_demo_1",
                 "--stdin",
             ],
-            "你好，\r\n周五见。\r\n".as_bytes(),
+            "样本甲\r\n样本乙\r\n".as_bytes(),
             0,
         );
         result["data"]["draft"]["draft_id"].as_str().unwrap().into()
@@ -158,7 +158,7 @@ fn desktop_can_review_cli_draft_and_cli_can_discard_a_desktop_snapshot() {
     let id = demo.draft();
     let store = Store::at(demo.0.join("CooperDesk/DemoDrafts")).unwrap();
     let saved = store.get(DEMO_ID, DEMO_ADDRESS, &id).unwrap();
-    assert_eq!(saved.text, "你好，\n周五见。");
+    assert_eq!(saved.text, "样本甲\n样本乙");
     assert_eq!(saved.original.reply_to.as_deref(), Some("desk@example.org"));
     let shown = demo.run(&["show", "--account", DEMO_ID, "--draft", &id]);
     assert_eq!(shown["text"], saved.text);

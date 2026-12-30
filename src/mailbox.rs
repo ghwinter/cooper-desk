@@ -132,8 +132,8 @@ pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
         vec![(
             "msg_demo_sent_1",
             "studio@example.org",
-            "Re: 样稿校对",
-            "谢谢，周五见。",
+            "Re: 离线演示 · 样稿校对",
+            "示例回复 01",
             "09:24",
         )]
     } else if cursor.is_some() {
@@ -149,8 +149,8 @@ pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
             (
                 "msg_demo_1",
                 "示例编辑部 <editor@example.org>",
-                "样稿校对与下一步安排",
-                "你好，\n\n我们看过了新版样稿。图表的注释很清楚，周五上午方便一起确认最终版吗？\n\n请直接回复这封邮件，告诉我们你方便的时间。\n\n谢谢！\n示例编辑部",
+                "离线演示 · 样稿校对",
+                "这是离线演示邮件，所有地址和内容均为示例。\n\n本邮件的发件地址和回复地址不同。打开「详情」查看完整地址，点击「回复」预览实际收件人。\n\n演示模式不会发送邮件。",
                 "10:42",
             ),
             (

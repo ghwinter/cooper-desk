@@ -5,6 +5,9 @@
 !/Cargo.toml
 !/Cargo.lock
 !/build.ps1
+!/build.rs
+!/assets/
+!/assets/app.svg
 !/README.md
 !/SECURITY.md
 !/AGENTS.md
@@ -25,6 +28,7 @@
 !/tests/cli.rs
 !/scripts/
 !/scripts/check-public.ps1
+!/scripts/sign-release.ps1
 !/.githooks/
 !/.githooks/pre-commit
 !/.github/

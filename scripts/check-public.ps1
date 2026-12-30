@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
-$allowed = '\A(?:Cargo\.(?:toml|lock)|\.cargo/config\.toml|\.gitignore|\.gitattributes|README\.md|LICENSE|SECURITY\.md|AGENTS\.md|\.agents/skills/cooper-desk/(?:SKILL\.md|agents/openai\.yaml)|build\.ps1|src/[\w-]+\.rs|src/bin/cooper-desk-cli\.rs|tests/cli\.rs|scripts/check-public\.ps1|\.githooks/pre-commit|\.github/workflows/ci\.yml)\z'
+$allowed = '\A(?:Cargo\.(?:toml|lock)|\.cargo/config\.toml|\.gitignore|\.gitattributes|README\.md|LICENSE|SECURITY\.md|AGENTS\.md|\.agents/skills/cooper-desk/(?:SKILL\.md|agents/openai\.yaml)|build\.ps1|build\.rs|assets/app\.svg|src/[\w-]+\.rs|src/bin/cooper-desk-cli\.rs|tests/cli\.rs|scripts/(?:check-public|sign-release)\.ps1|\.githooks/pre-commit|\.github/workflows/ci\.yml)\z'
 $rules = [ordered]@{
     'binary data' = '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'
     'local path' = '(?<![\w+.-])[a-z]:[\\/]|/(?:home|Users|root)/|\\\\[\w.-]+\\[\w$.-]+'

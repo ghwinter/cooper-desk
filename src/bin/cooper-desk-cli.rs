@@ -420,10 +420,10 @@ mod tests {
         assert!(reply_text("x".repeat(65536).as_bytes()).is_ok());
         assert!(reply_text("x".repeat(65537).as_bytes()).is_err());
         assert_eq!(
-            reply_text("\u{feff}你好\r\n再见\r\n".as_bytes())
+            reply_text("\u{feff}样本甲\r\n样本乙\r\n".as_bytes())
                 .ok()
                 .as_deref(),
-            Some("你好\n再见")
+            Some("样本甲\n样本乙")
         );
     }
 }

@@ -997,9 +997,11 @@ dependencies = [
 name = "cooper-desk"
 version = "0.2.0"
 dependencies = [
+ "embed-resource",
  "gpui-kit",
  "jiff 1.1.1",
  "reqwest 0.13.6",
+ "resvg",
  "serde",
  "serde_json",
  "uuid",
