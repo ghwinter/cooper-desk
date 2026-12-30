@@ -1,4 +1,4 @@
-use crate::account::{self, Account};
+use crate::account::{self, Account, CliAccess};
 
 #[derive(Clone)]
 pub struct Profile {
@@ -65,6 +65,19 @@ impl Profiles {
         self.merge(choices, remember, account::save)
     }
 
+    pub fn set_access(&mut self, index: usize, access: CliAccess) -> Result<(), String> {
+        let mut next = self.items.clone();
+        let profile = next
+            .get_mut(index)
+            .filter(|p| p.remember)
+            .ok_or("仅支持为已保存的邮箱设置助手权限。")?;
+        if profile.account.cli == access {
+            return Ok(());
+        }
+        profile.account.cli = access;
+        self.replace(next, true, account::save)
+    }
+
     fn merge(
         &mut self,
         choices: &[(Account, bool)],
@@ -108,6 +121,7 @@ mod tests {
     use super::*;
     fn sample(name: &str) -> Account {
         Account {
+            cli: CliAccess::Off,
             address: format!("{name}@example.org"),
             id: format!("inb_{name}"),
             key: zeroize::Zeroizing::new(String::new()),
@@ -133,6 +147,22 @@ mod tests {
         assert_eq!(book.active().unwrap().id, "inb_one");
         book.remove(0).unwrap();
         assert_eq!(book.active().unwrap().id, "inb_two");
+    }
+    #[test]
+    fn reconnecting_does_not_transfer_cli_permissions() {
+        let mut book = Profiles::default();
+        let mut old = sample("one");
+        old.cli = CliAccess::Send;
+        book.merge(&[(old, true)], true, |_| Ok(())).unwrap();
+        book.merge(&[(sample("one"), true)], true, |saved| {
+            assert_eq!(saved[0].cli, CliAccess::Off);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(book.active().unwrap().cli, CliAccess::Off);
+        book.merge(&[(sample("one"), true)], false, |_| Ok(()))
+            .unwrap();
+        assert!(book.set_access(0, CliAccess::Send).is_err());
     }
     #[test]
     fn duplicate_and_failed_updates_do_not_damage_the_book() {

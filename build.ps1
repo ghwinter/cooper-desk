@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $cache = Join-Path $PSScriptRoot 'target'
 $release = Join-Path $cache 'release'
 $entry = Join-Path $PSScriptRoot 'cooper-desk.exe'
-$artifact = Join-Path $release 'cooper-desk.exe'
+$console = Join-Path $PSScriptRoot 'cooper-desk-cli.exe'
 $stamp = Join-Path $cache 'release.inputs'
 $common = @('--release', '--locked', '--target-dir', $cache, '--config', 'build.build-dir="target"')
 if ($Offline) { $common += '--offline' }
@@ -69,30 +69,33 @@ try {
         if ($LASTEXITCODE -ne 0) { throw '测试失败，未发布。' }
     }
     if ($WindowTest) {
-        cargo test @common -j 8 --quiet window_tests::native_login_switch_and_draft_isolation -- --exact --ignored --test-threads=1
+        cargo test @common --bin cooper-desk -j 8 --quiet window_tests::native_login_switch_and_draft_isolation -- --exact --ignored --test-threads=1
         if ($LASTEXITCODE -ne 0) { throw '原生窗口测试失败，未发布。' }
     }
     cargo build @common -j 8 --quiet
     if ($LASTEXITCODE -ne 0) { throw '编译失败，未发布。' }
     [IO.File]::WriteAllText($stamp, $inputs)
-    if (Test-Path -LiteralPath (Join-Path $release 'cooper_desk.pdb')) {
+    if (Get-ChildItem -LiteralPath $release -File -Filter 'cooper_desk*.pdb') {
         throw '仍有应用调试文件，请检查 MSVC 链接参数。'
     }
-    $image = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($artifact))
-    foreach ($root in @($PSScriptRoot, $HOME, $env:CARGO_HOME, $env:RUSTUP_HOME)) {
-        if ($root -and ($image.Contains($root, [StringComparison]::OrdinalIgnoreCase) -or
-                $image.Contains($root.Replace('\', '/'), [StringComparison]::OrdinalIgnoreCase))) {
-            Write-Warning '程序中仍有本机编译路径，仅供本地使用。请勿对外分发此文件。'
-            break
+    foreach ($dest in @($entry,$console)) {
+        $artifact = Join-Path $release (Split-Path -Leaf $dest)
+        $image = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($artifact))
+        foreach ($root in @($PSScriptRoot, $HOME, $env:CARGO_HOME, $env:RUSTUP_HOME)) {
+            if ($root -and ($image.Contains($root, [StringComparison]::OrdinalIgnoreCase) -or
+                    $image.Contains($root.Replace('\', '/'), [StringComparison]::OrdinalIgnoreCase))) {
+                Write-Warning '程序中仍有本机编译路径，仅供本地使用。请勿对外分发此文件。'
+                break
+            }
         }
-    }
-    # Publish the same file through a second NTFS name, even after a cache clean.
-    if (!(Test-Path -LiteralPath $entry) -or
-        (Get-FileHash -LiteralPath $entry).Hash -ne (Get-FileHash -LiteralPath $artifact).Hash) {
-        $staged = Join-Path $cache ([IO.Path]::GetRandomFileName())
-        New-Item -ItemType HardLink -Path $staged -Target $artifact | Out-Null
-        try { [IO.File]::Move($staged, $entry, $true) }
-        finally { [IO.File]::Delete($staged) }
+        # Publish each executable through a second NTFS name, even after a cache clean.
+        if (!(Test-Path -LiteralPath $dest) -or
+            (Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $artifact).Hash) {
+            $staged = Join-Path $cache ([IO.Path]::GetRandomFileName())
+            New-Item -ItemType HardLink -Path $staged -Target $artifact | Out-Null
+            try { [IO.File]::Move($staged, $dest, $true) }
+            finally { [IO.File]::Delete($staged) }
+        }
     }
     $bytes = (Get-ChildItem -LiteralPath $release -Recurse -File -Force | Measure-Object Length -Sum).Sum
     if ($bytes -gt $MaxCacheMiB * 1MB) {
@@ -102,6 +105,8 @@ try {
     }
     [pscustomobject]@{
         Application = $entry
+        Console = $console
+        ConsoleMiB = [math]::Round((Get-Item -LiteralPath $console).Length / 1MB, 2)
         ExecutableMiB = [math]::Round((Get-Item -LiteralPath $entry).Length / 1MB, 2)
         ReleaseMiB = [math]::Round($bytes / 1MB, 2)
     }

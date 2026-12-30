@@ -38,11 +38,23 @@ use zeroize::{Zeroize, Zeroizing};
 pub type Secret = Zeroizing<String>;
 type Buffer = Zeroizing<Vec<u8>>;
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CliAccess {
+    #[default]
+    Off,
+    Read,
+    Draft,
+    Manage,
+    Send,
+}
+
 #[derive(Clone)]
 pub struct Account {
     pub address: String,
     pub id: String,
     pub key: Secret,
+    pub cli: CliAccess,
 }
 
 const MAX_IMPORT: usize = 64 * 1024;
@@ -139,7 +151,7 @@ fn import(bytes: &[u8]) -> Result<Secret, String> {
 
 // Reject UNC/device paths, mapped network drives, alternate streams and junctions
 // before opening the file. Never search for credentials or follow a final symlink.
-fn check_local(path: &Path) -> Result<(), String> {
+pub(crate) fn check_local(path: &Path) -> Result<(), String> {
     let mut parts = path.components();
     let Some(Component::Prefix(prefix)) = parts.next() else {
         return Err(INVALID_FILE.into());
@@ -174,7 +186,7 @@ fn check_local(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn read_file(path: &Path, limit: usize) -> Result<Option<Buffer>, String> {
+pub(crate) fn read_file(path: &Path, limit: usize) -> Result<Option<Buffer>, String> {
     check_local(path)?;
     let mut file = match File::options()
         .read(true)
@@ -264,10 +276,10 @@ pub fn from_credential(target: &str) -> Result<Secret, String> {
     }
 }
 
-struct Blob(CRYPT_INTEGER_BLOB);
+pub(crate) struct Blob(CRYPT_INTEGER_BLOB);
 
 impl Blob {
-    fn bytes(&mut self) -> &mut [u8] {
+    pub(crate) fn bytes(&mut self) -> &mut [u8] {
         // SAFETY: Blob owns a non-null allocation returned by DPAPI.
         unsafe { slice::from_raw_parts_mut(self.0.pbData, self.0.cbData as usize) }
     }
@@ -281,7 +293,7 @@ impl Drop for Blob {
     }
 }
 
-fn dpapi(bytes: &mut [u8], protect: bool) -> Result<Blob, String> {
+pub(crate) fn dpapi(bytes: &mut [u8], protect: bool) -> Result<Blob, String> {
     let input = CRYPT_INTEGER_BLOB {
         cbData: bytes.len().try_into().map_err(|_| INVALID_LIST)?,
         pbData: bytes.as_mut_ptr(),
@@ -329,6 +341,8 @@ struct Entry<'a> {
     address: &'a str,
     id: &'a str,
     key: &'a str,
+    #[serde(default)]
+    cli: CliAccess,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -368,6 +382,7 @@ fn encode(accounts: &[Account]) -> Result<Buffer, String> {
                 address: &a.address,
                 id: &a.id,
                 key: &a.key,
+                cli: a.cli,
             })
             .collect(),
     };
@@ -397,11 +412,12 @@ fn decode(bytes: &[u8]) -> Result<Vec<Account>, String> {
             address: a.address.to_owned(),
             id: a.id.to_owned(),
             key: Zeroizing::new(a.key.to_owned()),
+            cli: a.cli,
         })
         .collect())
 }
 
-fn vault_path() -> Result<PathBuf, String> {
+pub(crate) fn vault_path() -> Result<PathBuf, String> {
     let base = env::var_os("LOCALAPPDATA").ok_or(STORE_ERROR)?;
     let path = PathBuf::from(base)
         .join("CooperDesk")
@@ -429,7 +445,7 @@ fn load_at(path: &Path) -> Result<Vec<Account>, String> {
     Ok(accounts)
 }
 
-fn replace_file(path: &Path, ciphertext: &[u8]) -> Result<(), String> {
+pub(crate) fn replace_file(path: &Path, ciphertext: &[u8]) -> Result<(), String> {
     // Never put plaintext on disk. Same-directory rename preserves the old
     // vault until every byte of the new vault has been written and flushed.
     let tmp = path.with_file_name(format!("accounts-{}.tmp", Uuid::new_v4()));
@@ -512,6 +528,29 @@ mod tests {
             id: format!("inb_{}", Uuid::new_v4().simple()),
             address: format!("{}@example.invalid", Uuid::new_v4().simple()),
             key: Zeroizing::new(generated("live")),
+            cli: CliAccess::Off,
+        }
+    }
+
+    #[test]
+    fn legacy_accounts_deny_cli_until_explicitly_enabled() {
+        let mut a = mailbox();
+        let legacy = serde_json::json!({
+            "version": 1,
+            "accounts": [{"id": a.id, "address": a.address, "key": a.key.as_str()}]
+        });
+        let old = decode(&serde_json::to_vec(&legacy).unwrap()).unwrap();
+        assert_eq!(old[0].cli, CliAccess::Off);
+        for cli in [
+            CliAccess::Off,
+            CliAccess::Read,
+            CliAccess::Draft,
+            CliAccess::Manage,
+            CliAccess::Send,
+        ] {
+            a.cli = cli;
+            let data = encode(std::slice::from_ref(&a)).unwrap();
+            assert_eq!(decode(&data).unwrap()[0].cli, cli);
         }
     }
 

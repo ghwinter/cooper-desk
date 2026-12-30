@@ -67,6 +67,18 @@ impl Mailbox {
                 .flex_1()
                 .truncate(),
             )
+            .child(
+                Button::new("open-queue")
+                    .outline()
+                    .label("助手草稿")
+                    .tooltip(if self.compose.is_some() {
+                        "请先完成或放弃当前回复"
+                    } else {
+                        "审核当前邮箱的本地助手草稿"
+                    })
+                    .disabled(self.busy || self.compose.is_some())
+                    .on_click(cx.listener(|this, _, _, cx| this.open_queue(cx))),
+            )
             .when(self.source == Source::Local, |d| {
                 d.child(
                     Button::new("manage")
@@ -174,6 +186,15 @@ impl Mailbox {
                                 h_flex()
                                     .gap_2()
                                     .w_full()
+                                    .when(letter.unread == Some(true), |row| {
+                                        row.child(
+                                            div()
+                                                .size(px(7.))
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(rgb(ACCENT)),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .flex_1()

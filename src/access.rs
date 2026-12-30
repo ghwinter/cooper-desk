@@ -1,6 +1,6 @@
 use crate::{
     Mailbox, Source,
-    account::{self, Account, Secret},
+    account::{self, Account, CliAccess, Secret},
     api,
     mailbox::Folder,
     profiles::Profiles,
@@ -47,6 +47,8 @@ impl Form {
 pub enum Screen {
     Mail,
     Manage(Option<usize>),
+    Permissions(usize, CliAccess),
+    Queue(crate::queue::Queue),
     Login(Form),
     Choose {
         choices: Vec<(Account, bool)>,
@@ -257,12 +259,50 @@ impl Mailbox {
         }
         self.screen = Screen::Manage(remove);
         self.status = if remove.is_some() {
-            "只移除此应用的登录记录，不会删除服务端邮箱或原始凭据。"
+            "只移除登录。加密草稿会保留，若要清除请先在「助手草稿」中丢弃。"
         } else {
             "切换邮箱时清空当前窗口的邮件和筛选内容。"
         }
         .into();
         self.error = false;
+        cx.notify();
+    }
+
+    pub(super) fn choose_access(&mut self, index: usize, level: CliAccess, cx: &mut Context<Self>) {
+        if self.busy
+            || self.compose.is_some()
+            || self.source == Source::Demo
+            || !self.profiles.items.get(index).is_some_and(|p| p.remember)
+            || !matches!(self.screen, Screen::Manage(None) | Screen::Permissions(..))
+        {
+            return;
+        }
+        self.screen = Screen::Permissions(index, level);
+        self.error = false;
+        self.status = "权限适用于以当前 Windows 用户身份运行的所有 CooperDesk 命令行调用。".into();
+        cx.notify();
+    }
+
+    pub(super) fn save_access(&mut self, cx: &mut Context<Self>) {
+        let Screen::Permissions(index, level) = self.screen else {
+            return;
+        };
+        if let Err(error) = self.profiles.set_access(index, level) {
+            self.alert(error, cx);
+            return;
+        }
+        self.manage(None, cx);
+        self.status = "助手权限已保存，下次命令行调用生效。".into();
+        cx.notify();
+    }
+
+    pub(super) fn leave_queue(&mut self, cx: &mut Context<Self>) {
+        if self.busy || !matches!(self.screen, Screen::Queue(_)) {
+            return;
+        }
+        self.screen = Screen::Mail;
+        self.error = false;
+        self.status = "已返回邮箱。".into();
         cx.notify();
     }
 

@@ -2,15 +2,14 @@
 
 mod access;
 mod access_ui;
-mod account;
-mod api;
-mod mailbox;
 mod profiles;
+mod queue;
 mod ui;
 #[cfg(test)]
 mod window_tests;
 
 use access::Screen;
+use cooper_desk::{account, api, drafts::Store, mailbox};
 use gpui_kit::{
     component::{
         Theme, ThemeMode,
@@ -41,6 +40,8 @@ struct Mailbox {
     status: String,
     error: bool,
     scroll: ScrollHandle,
+    #[cfg(test)]
+    test_queue_dir: Option<std::path::PathBuf>,
 }
 
 impl Mailbox {
@@ -91,6 +92,8 @@ impl Mailbox {
             status: String::new(),
             error: false,
             scroll: ScrollHandle::new(),
+            #[cfg(test)]
+            test_queue_dir: None,
         };
         if source == Source::Demo {
             this.demo(true, window, cx);
@@ -131,6 +134,26 @@ impl Mailbox {
         match self.source {
             Source::Demo => Some(Connection::Demo),
             Source::Local => self.profiles.active().cloned().map(Connection::Inbox),
+        }
+    }
+
+    fn draft_store(&self) -> Result<Store, String> {
+        #[cfg(test)]
+        return Store::at(self.test_queue_dir.clone().ok_or("缺少测试目录")?);
+        #[cfg(not(test))]
+        match self.source {
+            Source::Demo => Store::demo(),
+            Source::Local => Store::local(),
+        }
+    }
+
+    fn draft_identity(&self) -> Option<(String, String)> {
+        match self.source {
+            Source::Demo => Some((mailbox::DEMO_ID.into(), mailbox::DEMO_ADDRESS.into())),
+            Source::Local => self
+                .profiles
+                .active()
+                .map(|a| (a.id.clone(), a.address.clone())),
         }
     }
 

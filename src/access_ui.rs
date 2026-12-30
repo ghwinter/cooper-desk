@@ -1,7 +1,7 @@
 use crate::{
     Mailbox,
     access::{Form, Method, Screen},
-    account::Account,
+    account::{Account, CliAccess},
     ui::*,
 };
 use gpui_kit::{
@@ -26,6 +26,22 @@ fn title(text: &'static str) -> Div {
 }
 fn caption(text: &'static str) -> Div {
     div().font_weight(FontWeight::MEDIUM).child(text)
+}
+
+fn permission(level: CliAccess) -> (&'static str, &'static str) {
+    match level {
+        CliAccess::Off => ("关闭", "不向命令行列出这个邮箱，也不允许读写。"),
+        CliAccess::Read => ("只读", "列出、筛选和阅读收件箱及已发送邮件。"),
+        CliAccess::Draft => (
+            "可写草稿",
+            "允许读信和管理本机助手草稿。你在桌面端审核并发送。",
+        ),
+        CliAccess::Manage => (
+            "可标记",
+            "允许读信、管理草稿和修改服务端的已读状态。仍由你发送。",
+        ),
+        CliAccess::Send => ("可发送", "允许以上操作和直接提交回复，发送时无需桌面确认。"),
+    }
 }
 
 impl Mailbox {
@@ -336,7 +352,19 @@ impl Mailbox {
                         .on_click(cx.listener(|this, _, _, cx| this.manage(None, cx))),
                 )
             } else {
-                row.child(
+                let level = profile.account.cli;
+                let (label, _) = permission(level);
+                row.when(profile.remember, |row| {
+                    row.child(
+                        Button::new(("access", i))
+                            .ghost()
+                            .label(format!("助手 · {label}"))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.choose_access(i, level, cx)),
+                            ),
+                    )
+                })
+                .child(
                     Button::new(("switch", i))
                         .outline()
                         .label(if i == 0 { "当前邮箱" } else { "切换" })
@@ -375,6 +403,102 @@ impl Mailbox {
             .child(list)
     }
 
+    fn permissions_view(
+        &self,
+        index: usize,
+        selected: CliAccess,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let address = self
+            .profiles
+            .items
+            .get(index)
+            .map(|p| p.account.address.clone())
+            .unwrap_or_default();
+        let mut options = v_flex()
+            .id("assistant-permissions")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll();
+        for (i, level) in [
+            CliAccess::Off,
+            CliAccess::Read,
+            CliAccess::Draft,
+            CliAccess::Manage,
+            CliAccess::Send,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (label, detail) = permission(level);
+            let active = level == selected;
+            options = options.child(
+                h_flex()
+                    .id(("level", i))
+                    .w_full()
+                    .flex_shrink_0()
+                    .gap_3()
+                    .px_4()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .cursor_pointer()
+                    .when(active, |d| d.bg(rgb(TINT)))
+                    .when(!active, |d| d.hover(|d| d.bg(rgb(0xf7f8fa))))
+                    .child(
+                        div()
+                            .w(px(94.))
+                            .flex_shrink_0()
+                            .text_color(rgb(if active { ACCENT } else { INK }))
+                            .child(caption(label)),
+                    )
+                    .child(muted(detail).flex_1())
+                    .child(div().w(px(52.)).text_color(rgb(ACCENT)).child(if active {
+                        "已选择"
+                    } else {
+                        ""
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.choose_access(index, level, cx)),
+                    ),
+            );
+        }
+        v_flex()
+            .w_full()
+            .max_w(px(740.))
+            .p_6()
+            .gap_3()
+            .flex_1()
+            .min_h_0()
+            .child(title("助手权限"))
+            .child(div().w_full().truncate().child(address))
+            .child(options)
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(
+                        Button::new("cancel-permission")
+                            .outline()
+                            .label("取消")
+                            .on_click(cx.listener(|this, _, _, cx| this.manage(None, cx))),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("save-permission")
+                            .when(selected == CliAccess::Send, |b| b.danger())
+                            .when(selected != CliAccess::Send, |b| b.primary())
+                            .label(if selected == CliAccess::Send {
+                                "允许直接发送回复"
+                            } else {
+                                "保存权限"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.save_access(cx))),
+                    ),
+            )
+    }
+
     pub(super) fn access_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let has_accounts = !self.profiles.items.is_empty();
         let top = h_flex()
@@ -402,15 +526,24 @@ impl Mailbox {
             )
             .child(muted("Cooper Email  桌面客户端"))
             .child(div().flex_1())
-            .when(has_accounts, |d| {
-                d.child(
-                    Button::new("return")
-                        .outline()
-                        .label("返回邮箱")
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|this, _, w, cx| this.open_profile(0, w, cx))),
-                )
-            })
+            .when(
+                has_accounts || matches!(self.screen, Screen::Queue(_)),
+                |d| {
+                    d.child(
+                        Button::new("return")
+                            .outline()
+                            .label("返回邮箱")
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                if matches!(this.screen, Screen::Queue(_)) {
+                                    this.leave_queue(cx)
+                                } else {
+                                    this.open_profile(0, w, cx)
+                                }
+                            })),
+                    )
+                },
+            )
             .when(
                 !has_accounts && matches!(self.screen, Screen::Login(_)),
                 |d| {
@@ -429,6 +562,10 @@ impl Mailbox {
                 self.choose_view(choices, *remember, cx).into_any_element()
             }
             Screen::Manage(index) => self.manager_view(*index, cx).into_any_element(),
+            Screen::Permissions(index, level) => {
+                self.permissions_view(*index, *level, cx).into_any_element()
+            }
+            Screen::Queue(state) => self.queue_view(state, cx).into_any_element(),
             Screen::Mail => unreachable!(),
         };
         v_flex()

@@ -1,0 +1,4 @@
+interface:
+  display_name: "CooperDesk"
+  short_description: "Read Cooper mail and prepare replies for desktop review"
+  default_prompt: "Use $cooper-desk to summarize my chosen inbox and draft a reply for review without sending."

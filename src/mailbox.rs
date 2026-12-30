@@ -3,6 +3,9 @@ use crate::{
     api::{self, Message, Page},
 };
 
+pub const DEMO_ID: &str = "inb_demo";
+pub const DEMO_ADDRESS: &str = "demo@example.org";
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Source {
     Local,
@@ -15,17 +18,47 @@ pub enum Connection {
 }
 
 impl Connection {
-    pub fn list(self, sent: bool, cursor: Option<&str>) -> Result<Page, String> {
+    pub fn list(&self, sent: bool, cursor: Option<&str>) -> Result<Page, String> {
         match self {
-            Self::Inbox(account) => api::list(&account, sent, cursor),
+            Self::Inbox(account) => api::list(account, sent, cursor),
+            Self::Demo if cursor.is_some() && (sent || cursor != Some("older")) => {
+                Err("演示邮箱的分页标记无效。".into())
+            }
             Self::Demo => Ok(sample(sent, cursor)),
         }
     }
 
-    pub fn send(self, letter: &Message, text: &str, key: &str) -> Result<String, String> {
+    pub fn read(&self, id: &str) -> Result<Message, String> {
         match self {
-            Self::Inbox(account) => api::reply(&account, letter, text, key),
-            Self::Demo => Ok("演示完毕。未连接邮箱，未发送邮件。".into()),
+            Self::Inbox(account) => api::read(account, id),
+            Self::Demo => [(false, None), (false, Some("older")), (true, None)]
+                .into_iter()
+                .flat_map(|(sent, cursor)| sample(sent, cursor).messages)
+                .find(|m| m.id == id)
+                .ok_or_else(|| "未找到这封演示邮件。".into()),
+        }
+    }
+
+    pub fn mark_unread(&self, id: &str, unread: bool) -> Result<(), String> {
+        match self {
+            Self::Inbox(account) => api::mark_unread(account, id, unread),
+            // Demo inbox labels reset when the fixture is read again.
+            Self::Demo if self.read(id)?.unread.is_some() => Ok(()),
+            Self::Demo => Err("只能修改收件箱中来信的未读标记。".into()),
+        }
+    }
+
+    pub fn send(&self, letter: &Message, text: &str, key: &str) -> Result<String, String> {
+        match self {
+            Self::Inbox(account) => api::reply(account, letter, text, key),
+            Self::Demo => {
+                let mut original = self.read(&letter.id)?;
+                original.unread = letter.unread;
+                if letter.reply_to.is_none() || original != *letter {
+                    return Err("无法对这封演示邮件进行回复。".into());
+                }
+                Ok("演示完毕。未连接邮箱，未发送邮件。".into())
+            }
         }
     }
 }
@@ -97,6 +130,7 @@ impl Review {
 pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
     let examples = if sent {
         vec![(
+            "msg_demo_sent_1",
             "studio@example.org",
             "Re: 样稿校对",
             "谢谢，周五见。",
@@ -104,6 +138,7 @@ pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
         )]
     } else if cursor.is_some() {
         vec![(
+            "msg_demo_4",
             "notes@example.org",
             "十二月的第一封邮件",
             "这是第二页。",
@@ -112,18 +147,21 @@ pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
     } else {
         vec![
             (
+                "msg_demo_1",
                 "示例编辑部 <editor@example.org>",
                 "样稿校对与下一步安排",
                 "你好，\n\n我们看过了新版样稿。图表的注释很清楚，周五上午方便一起确认最终版吗？\n\n请直接回复这封邮件，告诉我们你方便的时间。\n\n谢谢！\n示例编辑部",
                 "10:42",
             ),
             (
+                "msg_demo_2",
                 "studio@example.org",
                 "项目周报 · 十二月",
                 "这是离线演示邮件，正文可选中复制。",
                 "09:16",
             ),
             (
+                "msg_demo_3",
                 "letters@example.org",
                 "来自编辑部的回信",
                 "本页所有内容均为示例。",
@@ -134,9 +172,9 @@ pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
     let messages = examples
         .into_iter()
         .enumerate()
-        .map(|(i, (peer, subject, body, time))| Message {
-            id: format!("demo_{i}"),
-            inbox_id: String::new(),
+        .map(|(i, (id, peer, subject, body, time))| Message {
+            id: id.into(),
+            inbox_id: DEMO_ID.into(),
             peer: peer.into(),
             subject: subject.into(),
             body: if i == 1 {
@@ -151,6 +189,7 @@ pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
             },
             stamp: format!("2000-01-01 {time}"),
             attachment_count: usize::from(i == 1),
+            unread: (!sent).then_some(id == "msg_demo_1"),
             reply_to: (!sent).then(|| {
                 if i == 0 && cursor.is_none() {
                     "desk@example.org".into()
@@ -169,6 +208,46 @@ pub fn sample(sent: bool, cursor: Option<&str>) -> Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demo_ids_are_unique_across_pages_and_folders_and_can_be_read() {
+        let connection = Connection::Demo;
+        let mut ids = std::collections::HashSet::new();
+        for (sent, cursor) in [(false, None), (false, Some("older")), (true, None)] {
+            for message in connection.list(sent, cursor).unwrap().messages {
+                assert_eq!(message.inbox_id, DEMO_ID);
+                assert!(message.id.starts_with("msg_"));
+                assert!(ids.insert(message.id.clone()));
+                assert!(connection.read(&message.id).unwrap() == message);
+                assert_eq!(message.reply_to.is_none(), sent);
+                assert_eq!(connection.send(&message, "演示", "demo").is_err(), sent);
+            }
+        }
+        assert_eq!(ids.len(), 5);
+        let first = connection.read("msg_demo_1").unwrap();
+        assert_eq!(first.reply_to.as_deref(), Some("desk@example.org"));
+        assert!(connection.read("msg_demo_missing").is_err());
+        assert!(connection.list(false, Some("")).is_err());
+        assert!(connection.list(false, Some("unknown")).is_err());
+        assert!(connection.list(true, Some("older")).is_err());
+    }
+
+    #[test]
+    fn demo_marks_only_incoming_mail_and_never_persists_changes() {
+        let connection = Connection::Demo;
+        let mut original = connection.read("msg_demo_1").unwrap();
+        assert_eq!(original.unread, Some(true));
+        connection.mark_unread(&original.id, false).unwrap();
+        assert_eq!(connection.read(&original.id).unwrap().unread, Some(true));
+        original.unread = Some(false);
+        assert!(connection.send(&original, "演示", "demo").is_ok());
+        original.reply_to = Some("other@example.org".into());
+        assert!(connection.send(&original, "演示", "demo").is_err());
+        assert_eq!(connection.read("msg_demo_4").unwrap().unread, Some(false));
+        assert!(connection.mark_unread("msg_demo_4", true).is_ok());
+        assert!(connection.mark_unread("msg_demo_sent_1", true).is_err());
+        assert!(connection.mark_unread("msg_demo_missing", true).is_err());
+    }
 
     #[test]
     fn page_history_and_selection_are_folder_local() {

@@ -1,5 +1,11 @@
 //! Native, hidden GPUI smoke test. No stored accounts, network, or external credentials.
-use crate::{Mailbox, Screen, Source, access::Method, account::Account, mailbox};
+use crate::{
+    Mailbox, Screen, Source,
+    access::Method,
+    account::{Account, CliAccess},
+    mailbox,
+    queue::Action,
+};
 use gpui_kit::{
     AppContext, Bounds, QuitMode, WindowBounds, WindowOptions,
     component::{Theme, ThemeMode},
@@ -9,6 +15,7 @@ use std::{cell::Cell, rc::Rc};
 
 fn example(label: &str) -> Account {
     Account {
+        cli: Default::default(),
         address: format!("{label}@example.org"),
         id: format!("inb_{label}"),
         key: Default::default(),
@@ -45,6 +52,44 @@ fn native_login_switch_and_draft_isolation() {
                 handle
                     .update(cx, |_, window, cx| {
                         window.draw(cx).clear(cx);
+                        let dir = std::env::current_exe()
+                            .unwrap()
+                            .with_file_name(format!("window-drafts-{}", uuid::Uuid::new_v4()));
+                        view.update(cx, |mail, cx| {
+                            mail.test_queue_dir = Some(dir.clone());
+                            let original = mail.folder.current().unwrap().clone();
+                            let draft = mail
+                                .draft_store()
+                                .unwrap()
+                                .create(mailbox::DEMO_ADDRESS, &original, "给编辑部的回复")
+                                .unwrap();
+                            mail.open_queue(cx);
+                            let Screen::Queue(q) = &mail.screen else {
+                                panic!("no queue")
+                            };
+                            assert_eq!(q.drafts.len(), 1);
+                            assert!(q.drafts[0] == draft);
+                            mail.select_queued(0, cx);
+                            mail.review_queued(Action::Send, cx);
+                            assert!(matches!(&mail.screen, Screen::Queue(q)
+                                if q.confirm == Some(Action::Send)));
+                        });
+                        window.draw(cx).clear(cx);
+                        view.update(cx, |mail, cx| {
+                            mail.open_queue(cx);
+                            assert!(matches!(&mail.screen, Screen::Queue(q)
+                                if q.selected.is_none() && q.confirm.is_none()));
+                            mail.select_queued(0, cx);
+                            mail.review_queued(Action::Discard, cx);
+                            mail.confirm_queued(cx);
+                            assert!(
+                                matches!(&mail.screen, Screen::Queue(q) if q.drafts.is_empty())
+                            );
+                            mail.leave_queue(cx);
+                            assert_eq!(mail.folder.current().unwrap().id, "msg_demo_1");
+                        });
+                        std::fs::remove_dir(dir).unwrap();
+                        window.draw(cx).clear(cx);
                         // Start in Demo to bypass the normal credential loader completely.
                         for method in [Method::File, Method::Windows, Method::Paste] {
                             view.update(cx, |mail, cx| {
@@ -71,9 +116,20 @@ fn native_login_switch_and_draft_isolation() {
                             mail.finish_add(window, cx);
                             assert!(mail.reader.is_none());
                             mail.manage(None, cx);
+                            mail.choose_access(0, CliAccess::Send, cx);
+                            assert!(matches!(mail.screen, Screen::Manage(None)));
+                            // Render permission controls without saving the synthetic profile.
+                            mail.profiles.items[0].remember = true;
+                            mail.choose_access(0, CliAccess::Draft, cx);
+                            assert!(matches!(
+                                mail.screen,
+                                Screen::Permissions(0, CliAccess::Draft)
+                            ));
                         });
                         window.draw(cx).clear(cx);
                         view.update(cx, |mail, cx| {
+                            mail.profiles.items[0].remember = false;
+                            mail.manage(None, cx);
                             mail.open_profile(1, window, cx);
                             let account = mail.profiles.active().unwrap();
                             assert_eq!(account.id, "inb_two");
