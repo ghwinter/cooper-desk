@@ -55,9 +55,9 @@ impl Mailbox {
             .py_6()
             .gap_1()
             .flex_shrink_0()
-            .bg(rgb(0xf7f8fa))
+            .bg(rgb(PAPER))
             .border_r_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(EDGE))
             .child(muted("登录方式").pl_3().mb_2());
         for (id, method, icon, label) in [
             ("method-paste", Method::Paste, Glyph::KeyRound, "输入密钥"),
@@ -77,16 +77,17 @@ impl Mailbox {
                     .px_3()
                     .h(px(44.))
                     .gap_3()
-                    .rounded_md()
+                    .border_l_2()
+                    .border_color(rgb(if active { ACCENT } else { PAPER }))
                     .text_color(rgb(if active { ACCENT } else { INK }))
                     .child(mark(icon, 18.))
                     .child(label)
                     .when(active, |d| {
-                        d.bg(rgb(0xe8efff)).font_weight(FontWeight::SEMIBOLD)
+                        d.bg(rgb(TINT)).font_weight(FontWeight::SEMIBOLD)
                     })
                     .when(!active && !self.busy, |d| {
                         d.cursor_pointer()
-                            .hover(|d| d.bg(rgb(0xedeff4)))
+                            .hover(|d| d.bg(rgb(WASH)))
                             .on_click(cx.listener(move |this, _, w, cx| this.login(method, w, cx)))
                     }),
             );
@@ -328,6 +329,7 @@ impl Mailbox {
                             div()
                                 .font_weight(FontWeight::MEDIUM)
                                 .truncate()
+                                .text_ellipsis_middle()
                                 .child(profile.account.address.clone()),
                         )
                         .child(muted(if confirm {
@@ -368,7 +370,13 @@ impl Mailbox {
                     Button::new(("switch", i))
                         .outline()
                         .label(if i == 0 { "当前邮箱" } else { "切换" })
-                        .on_click(cx.listener(move |this, _, w, cx| this.open_profile(i, w, cx))),
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if i == 0 {
+                                this.resume_mail(cx)
+                            } else {
+                                this.open_profile(i, w, cx)
+                            }
+                        })),
                 )
                 .child(
                     Button::new(("remove", i))
@@ -501,29 +509,7 @@ impl Mailbox {
 
     pub(super) fn access_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let has_accounts = !self.profiles.items.is_empty();
-        let top = h_flex()
-            .w_full()
-            .h(px(65.))
-            .px_6()
-            .gap_3()
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(
-                h_flex()
-                    .justify_center()
-                    .size(px(33.))
-                    .rounded(px(8.))
-                    .bg(rgb(INK))
-                    .text_color(white())
-                    .child(mark(Glyph::Mail, 20.)),
-            )
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(19.))
-                    .child("CooperDesk"),
-            )
+        let top = masthead()
             .child(muted("Cooper Email  桌面客户端"))
             .child(div().flex_1())
             .when(
@@ -534,11 +520,11 @@ impl Mailbox {
                             .outline()
                             .label("返回邮箱")
                             .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, w, cx| {
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 if matches!(this.screen, Screen::Queue(_)) {
                                     this.leave_queue(cx)
                                 } else {
-                                    this.open_profile(0, w, cx)
+                                    this.resume_mail(cx)
                                 }
                             })),
                     )
@@ -580,9 +566,10 @@ impl Mailbox {
             .child(
                 h_flex()
                     .w_full()
-                    .px_6()
-                    .py_3()
+                    .px_5()
+                    .py_2()
                     .gap_2()
+                    .bg(rgb(WASH))
                     .border_t_1()
                     .border_color(rgb(BORDER))
                     .text_color(rgb(if self.error { 0xad3525 } else { MUTED }))

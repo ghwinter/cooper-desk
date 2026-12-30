@@ -28,11 +28,12 @@ fn native_login_switch_and_draft_isolation() {
     let done = Rc::new(Cell::new(false));
     let finished = done.clone();
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(crate::ui::DeskAssets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             gpui_kit::init(cx);
             Theme::change(ThemeMode::Light, None, cx);
+            crate::ui::apply_theme(cx);
             let opening = gpui_kit::open_window(
                 WindowOptions {
                     show: false,
@@ -136,6 +137,24 @@ fn native_login_switch_and_draft_isolation() {
                             let mut page = mailbox::sample(false, None);
                             page.messages[0].inbox_id = account.id.clone();
                             mail.folder.apply(false, 0, None, page);
+                            mail.select(1, window, cx);
+                            let original = mail.reader.clone().unwrap();
+                            mail.filter_page("第 32 项");
+                            let hits = mail.results.as_ref().unwrap();
+                            assert_eq!(hits.len(), 1);
+                            assert_eq!(hits[0].index, 1);
+                            mail.select(1, window, cx);
+                            mail.manage(None, cx);
+                            mail.resume_mail(cx);
+                            assert!(mail.row_active(1) && mail.results.is_some());
+                            assert_eq!(
+                                mail.reader.as_ref().unwrap().entity_id(),
+                                original.entity_id()
+                            );
+                            mail.filter_page("没有这个关键词");
+                            assert!(mail.folder.current().is_none() && mail.reader.is_none());
+                            mail.filter_page("");
+                            assert!(mail.results.is_none());
                             mail.select(0, window, cx);
                         });
                         window.draw(cx).clear(cx);
@@ -156,11 +175,17 @@ fn native_login_switch_and_draft_isolation() {
                             mail.toggle_draft(cx);
                             mail.open_profile(1, window, cx);
                             assert_eq!(mail.profiles.active().unwrap().id, "inb_two");
+                            mail.select(2, window, cx);
+                            assert!(mail.row_active(2));
                             mail.toggle_draft(cx);
+                            assert!(mail.row_active(0) && !mail.row_active(2));
                             mail.cancel(cx);
                             assert!(mail.compose.as_ref().unwrap().discarding);
                             mail.cancel(cx);
+                            assert!(mail.row_active(2));
+                            mail.filter_page("letters");
                             mail.open_profile(1, window, cx);
+                            assert!(mail.results.is_none());
                             assert!(mail.folder.current().is_none() && mail.reader.is_none());
                             assert_eq!(mail.profiles.active().unwrap().id, "inb_one");
                             mail.manage(Some(0), cx);

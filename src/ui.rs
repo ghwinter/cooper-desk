@@ -1,4 +1,4 @@
-use crate::{Mailbox, Source, access::Screen};
+use crate::{Mailbox, Source, access::Screen, reading};
 use gpui_kit::{
     assets::IconName as Glyph,
     component::{
@@ -12,11 +12,133 @@ use gpui_kit::{
     *,
 };
 
-pub(super) const INK: u32 = 0x181b22;
-pub(super) const BORDER: u32 = 0xe1e5eb;
-pub(super) const MUTED: u32 = 0x596579;
-pub(super) const ACCENT: u32 = 0x2856cf;
-pub(super) const TINT: u32 = 0xeff4ff;
+pub(super) const PAPER: u32 = 0xfbfaf7;
+pub(super) const INK: u32 = 0x211f1c;
+pub(super) const EDGE: u32 = 0xbcb9b2;
+pub(super) const BORDER: u32 = 0xe1dfd9;
+pub(super) const MUTED: u32 = 0x625f59;
+pub(super) const ACCENT: u32 = 0x234dbb;
+pub(super) const TINT: u32 = 0xeaf0ff;
+pub(super) const WASH: u32 = 0xf3f1ec;
+pub(super) const NOTICE: u32 = 0x904513;
+
+// The toolkit bundle omits several mailbox symbols. Include them alongside
+// the default controls, without embedding the entire icon catalog.
+gpui_kit::assets::icon_assets!(
+    MailIcons,
+    [
+        Mail,
+        MailOpen,
+        Send,
+        Reply,
+        Paperclip,
+        LockKeyhole,
+        KeyRound,
+        FileKey,
+        Monitor,
+        ShieldCheck,
+        CircleAlert,
+        FolderOpen
+    ]
+);
+
+pub(super) struct DeskAssets;
+
+impl AssetSource for DeskAssets {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        match MailIcons.load(path)? {
+            Some(data) => Ok(Some(data)),
+            None => gpui_kit::assets::Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
+        let mut names = gpui_kit::assets::Assets.list(path)?;
+        names.extend(MailIcons.list(path)?);
+        names.sort();
+        names.dedup();
+        Ok(names)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeskAssets, Glyph};
+    use gpui_kit::AssetSource;
+    #[test]
+    fn mail_and_toolkit_symbols_are_bundled() {
+        for symbol in [
+            Glyph::Mail,
+            Glyph::MailOpen,
+            Glyph::Inbox,
+            Glyph::Send,
+            Glyph::Reply,
+            Glyph::Paperclip,
+            Glyph::LockKeyhole,
+            Glyph::KeyRound,
+            Glyph::FileKey,
+            Glyph::Monitor,
+            Glyph::ShieldCheck,
+            Glyph::CircleAlert,
+            Glyph::FolderOpen,
+            Glyph::ChevronUp,
+            Glyph::ChevronDown,
+            Glyph::ChevronLeft,
+            Glyph::ChevronRight,
+            Glyph::Plus,
+            Glyph::Search,
+            Glyph::RefreshCw,
+            Glyph::ArrowRight,
+        ] {
+            let path = symbol.path();
+            assert!(
+                DeskAssets
+                    .load(&path)
+                    .is_ok_and(|v| v.is_some_and(|data| !data.is_empty())),
+                "{path}"
+            );
+        }
+    }
+}
+
+pub(super) fn apply_theme(cx: &mut App) {
+    let theme = gpui_kit::component::Theme::global_mut(cx);
+    theme.radius = px(3.);
+    theme.shadow = false;
+    theme.colors.primary = rgb(INK).into();
+    theme.colors.primary_hover = rgb(0x383632).into();
+    theme.colors.primary_active = rgb(ACCENT).into();
+    theme.colors.foreground = rgb(INK).into();
+    theme.colors.border = rgb(EDGE).into();
+    theme.colors.input = rgb(EDGE).into();
+    theme.colors.ring = rgb(ACCENT).into();
+    theme.colors.muted_foreground = rgb(MUTED).into();
+}
+
+pub(super) fn masthead() -> Div {
+    h_flex()
+        .w_full()
+        .h(px(58.))
+        .flex_shrink_0()
+        .px_5()
+        .gap_3()
+        .bg(rgb(PAPER))
+        .border_b_1()
+        .border_color(rgb(INK))
+        .child(
+            h_flex()
+                .gap_2()
+                .flex_shrink_0()
+                .child(div().text_color(rgb(ACCENT)).child(mark(Glyph::Mail, 24.)))
+                .child(
+                    div()
+                        .font_family("Georgia")
+                        .text_size(px(23.))
+                        .child("CooperDesk"),
+                ),
+        )
+        .child(div().w(px(1.)).h(px(18.)).bg(rgb(EDGE)))
+}
 
 pub(super) fn mark(name: Glyph, size: f32) -> Icon {
     Icon::new(name).size(px(size))
@@ -31,30 +153,7 @@ pub(super) fn muted(text: impl Into<SharedString>) -> Div {
 
 impl Mailbox {
     fn top(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .w_full()
-            .h(px(66.))
-            .flex_shrink_0()
-            .px_5()
-            .gap_3()
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(
-                h_flex()
-                    .justify_center()
-                    .size(px(34.))
-                    .rounded(px(9.))
-                    .bg(rgb(INK))
-                    .text_color(white())
-                    .child(mark(Glyph::Mail, 21.)),
-            )
-            .child(
-                div()
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("CooperDesk"),
-            )
-            .child(div().w(px(1.)).h(px(18.)).bg(rgb(BORDER)))
+        masthead()
             .child(
                 muted(if self.source == Source::Demo {
                     "离线演示   /   demo@example.org".to_string()
@@ -65,7 +164,9 @@ impl Mailbox {
                         .unwrap_or_default()
                 })
                 .flex_1()
-                .truncate(),
+                .min_w_0()
+                .truncate()
+                .text_ellipsis_middle(),
             )
             .child(
                 Button::new("open-queue")
@@ -129,7 +230,6 @@ impl Mailbox {
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let query = self.search.read(cx).value().trim().to_lowercase();
         let locked = self.locked();
         let index = self.folder.number();
         let mut list = v_flex()
@@ -139,28 +239,20 @@ impl Mailbox {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll);
-        let mut count = 0;
-        for (i, letter) in self.folder.messages().iter().enumerate() {
-            if !query.is_empty()
-                && ![&letter.peer, &letter.subject, &letter.body]
-                    .iter()
-                    .any(|s| s.to_lowercase().contains(&query))
-            {
-                continue;
-            }
-            count += 1;
-            let active = self.folder.selected == Some(i);
+        let messages = self.folder.messages();
+        let count = self.results.as_ref().map_or(messages.len(), Vec::len);
+        for position in 0..count {
+            let hit = self.results.as_ref().map(|hits| &hits[position]);
+            let i = hit.map_or(position, |hit| hit.index);
+            let letter = &messages[i];
+            let active = self.row_active(i);
             let time = letter
                 .stamp
                 .get(5..)
                 .filter(|_| letter.stamp.is_ascii())
                 .unwrap_or(&letter.stamp);
-            let first_line = letter
-                .body
-                .lines()
-                .find(|s| !s.trim().is_empty())
-                .unwrap_or("");
-            let preview = first_line.chars().take(84).collect::<String>();
+            let preview =
+                hit.map_or_else(|| reading::summary(&letter.body), |hit| hit.preview.clone());
             list = list.child(
                 v_flex()
                     .id(("mail", i))
@@ -168,10 +260,10 @@ impl Mailbox {
                     .w_full()
                     .border_b_1()
                     .border_color(rgb(BORDER))
-                    .bg(if active { rgb(TINT) } else { white().into() })
+                    .bg(rgb(if active { TINT } else { PAPER }))
                     .when(!locked, |el| {
                         el.cursor_pointer()
-                            .hover(|el| el.bg(rgb(if active { TINT } else { 0xf7f8fa })))
+                            .hover(|el| el.bg(rgb(if active { TINT } else { WASH })))
                             .on_click(cx.listener(move |this, _, w, cx| this.select(i, w, cx)))
                     })
                     .child(
@@ -181,7 +273,11 @@ impl Mailbox {
                             .py_3()
                             .gap_1()
                             .border_l_2()
-                            .border_color(if active { rgb(ACCENT) } else { rgb(0xffffff) })
+                            .border_color(if active {
+                                rgb(ACCENT).into()
+                            } else {
+                                transparent_black()
+                            })
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -198,7 +294,9 @@ impl Mailbox {
                                     .child(
                                         div()
                                             .flex_1()
+                                            .min_w_0()
                                             .truncate()
+                                            .text_ellipsis_middle()
                                             .text_size(px(13.))
                                             .text_color(rgb(if active { ACCENT } else { MUTED }))
                                             .child(letter.peer.clone()),
@@ -207,13 +305,18 @@ impl Mailbox {
                                         d.child(mark(Glyph::Paperclip, 13.))
                                     })
                                     .child(
-                                        muted(time.to_string()).text_size(px(12.)).flex_shrink_0(),
+                                        muted(time.to_string())
+                                            .font_family("Consolas")
+                                            .text_size(px(13.))
+                                            .flex_shrink_0(),
                                     ),
                             )
                             .child(
                                 div()
                                     .w_full()
                                     .truncate()
+                                    .text_ellipsis_middle()
+                                    .text_size(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(letter.subject.clone()),
                             )
@@ -226,19 +329,14 @@ impl Mailbox {
                 "正在读取…"
             } else if index == 0 {
                 "打开文件夹后，邮件会显示在这里"
-            } else if query.is_empty() {
+            } else if self.results.is_none() {
                 "本页没有邮件"
             } else {
                 "没有匹配的邮件"
             };
             list = list.child(muted(hint).p_6().text_center());
         }
-        let mut folders = h_flex()
-            .p_1()
-            .gap_1()
-            .w_full()
-            .bg(rgb(0xf1f3f6))
-            .rounded_md();
+        let mut folders = h_flex().w_full();
         for (sent, id, label, icon) in [
             (false, "inbox", "收件箱", Glyph::Inbox),
             (true, "sent", "已发送", Glyph::Send),
@@ -248,19 +346,18 @@ impl Mailbox {
                 h_flex()
                     .id(id)
                     .flex_1()
-                    .h(px(32.))
+                    .h(px(42.))
                     .justify_center()
                     .gap_2()
-                    .rounded(px(5.))
-                    .text_color(rgb(if active { INK } else { MUTED }))
+                    .border_b_2()
+                    .border_color(rgb(if active { ACCENT } else { BORDER }))
+                    .text_color(rgb(if active { ACCENT } else { MUTED }))
                     .child(mark(icon, 16.))
                     .child(label)
-                    .when(active, |d| {
-                        d.bg(white()).shadow_sm().font_weight(FontWeight::SEMIBOLD)
-                    })
+                    .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .when(!locked, |d| {
                         d.cursor_pointer()
-                            .hover(|d| d.text_color(rgb(ACCENT)))
+                            .hover(|d| d.text_color(rgb(ACCENT)).bg(rgb(WASH)))
                             .on_click(cx.listener(move |this, _, w, cx| this.load(sent, 0, w, cx)))
                     }),
             );
@@ -270,12 +367,15 @@ impl Mailbox {
             .w(relative(0.33))
             .min_w(px(305.))
             .max_w(px(440.))
+            .bg(rgb(PAPER))
             .flex_shrink_0()
             .border_r_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(EDGE))
             .child(
                 v_flex()
-                    .p_4()
+                    .flex_shrink_0()
+                    .px_4()
+                    .pb_3()
                     .gap_3()
                     .border_b_1()
                     .border_color(rgb(BORDER))
@@ -290,14 +390,16 @@ impl Mailbox {
             .child(list)
             .child(
                 h_flex()
-                    .h(px(50.))
+                    .h(px(56.))
                     .flex_shrink_0()
                     .px_4()
                     .gap_1()
                     .border_t_1()
                     .border_color(rgb(BORDER))
                     .child(muted(if index == 0 {
-                        "未连接".into()
+                        "尚未打开文件夹".into()
+                    } else if self.results.is_some() {
+                        format!("第 {index} 页  ·  匹配 {count}/{} 封", messages.len())
                     } else {
                         format!("第 {index} 页  ·  {count} 封")
                     }))
@@ -335,6 +437,7 @@ impl Mailbox {
             .or_else(|| self.folder.current())
         else {
             let start = self.folder.page.is_none();
+            let no_hits = self.results.as_ref().is_some_and(Vec::is_empty);
             return pane
                 .items_center()
                 .justify_center()
@@ -358,6 +461,8 @@ impl Mailbox {
                             "正在读取邮件…"
                         } else if start {
                             "选择邮件文件夹"
+                        } else if no_hits {
+                            "本页没有匹配的邮件"
                         } else if self.folder.messages().is_empty() {
                             "这里还没有邮件"
                         } else {
@@ -369,6 +474,8 @@ impl Mailbox {
                         self.status.clone()
                     } else if start {
                         "点击打开收件箱，或从左侧查看已发送的邮件。".into()
+                    } else if no_hits {
+                        "修改关键词，或清空搜索查看本页全部邮件。".into()
                     } else {
                         "从左侧列表查看邮件正文".into()
                     })
@@ -386,19 +493,47 @@ impl Mailbox {
                     )
                 });
         };
+        let different = reading::different_reply_address(mail);
+        let expanded = self.expanded && editing.is_none();
         let mut head = v_flex()
+            .w_full()
+            .flex_shrink_0()
             .gap_2()
             .px_6()
-            .py_5()
+            .py_4()
             .border_b_1()
             .border_color(rgb(BORDER))
             .child(
-                div()
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                h_flex()
                     .w_full()
-                    .line_clamp(3)
-                    .child(mail.subject.clone()),
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(21.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .line_clamp(2)
+                            .child(mail.subject.clone()),
+                    )
+                    .when(editing.is_none(), |d| {
+                        d.child(
+                            Button::new("details")
+                                .small()
+                                .ghost()
+                                .icon(if expanded {
+                                    Glyph::ChevronUp
+                                } else {
+                                    Glyph::ChevronDown
+                                })
+                                .label(if expanded { "收起" } else { "详情" })
+                                .tooltip("查看完整主题和地址")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.expanded = !this.expanded;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             )
             .child(
                 h_flex()
@@ -412,9 +547,58 @@ impl Mailbox {
                         })
                         .flex_shrink_0(),
                     )
-                    .child(div().flex_1().truncate().child(mail.peer.clone()))
-                    .child(muted(mail.stamp.clone()).flex_shrink_0()),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .child(mail.peer.clone()),
+                    )
+                    .child(
+                        muted(mail.stamp.clone())
+                            .font_family("Consolas")
+                            .flex_shrink_0(),
+                    ),
             );
+        if expanded {
+            let peer = if self.folder.sent {
+                "收件人"
+            } else {
+                "发件人"
+            };
+            head = head.child(
+                v_flex()
+                    .id("header-fields")
+                    .w_full()
+                    .max_h(px(110.))
+                    .overflow_y_scroll()
+                    .gap_1()
+                    .p_3()
+                    .bg(rgb(PAPER))
+                    .text_size(px(13.))
+                    .child(
+                        div()
+                            .w_full()
+                            .flex_shrink_0()
+                            .child(format!("主题　{}", mail.subject)),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .flex_shrink_0()
+                            .child(format!("{peer}　{}", mail.peer)),
+                    )
+                    .when_some(mail.reply_to.as_ref(), |d, address| {
+                        d.child(
+                            div()
+                                .w_full()
+                                .flex_shrink_0()
+                                .child(format!("回复地址　{address}")),
+                        )
+                    }),
+            );
+        }
         if let Some(draft) = editing {
             let review = draft.review.reviewing;
             let discard = draft.discarding;
@@ -423,15 +607,23 @@ impl Mailbox {
                 v_flex()
                     .gap_1()
                     .mt_2()
-                    .child(muted(if discard {
-                        "放弃这封回复？"
-                    } else if review {
-                        "确认回复给以下地址"
-                    } else {
-                        "回复给"
-                    }))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(muted(if discard {
+                                "放弃这封回复？"
+                            } else if review {
+                                "确认回复给以下地址"
+                            } else {
+                                "回复给"
+                            }))
+                            .when(different, |d| {
+                                d.child(muted("回复地址与发件人不同").text_color(rgb(NOTICE)))
+                            }),
+                    )
                     .child(
                         div()
+                            .w_full()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(ACCENT))
                             .child(target.to_owned()),
@@ -511,7 +703,7 @@ impl Mailbox {
         }
         pane.child(head)
             .child(
-                div().flex_1().min_h_0().p_5().child(
+                div().flex_1().min_h_0().px_4().py_5().child(
                     Textarea::new(self.reader.as_ref().unwrap())
                         .readonly(true)
                         .appearance(false)
@@ -526,7 +718,8 @@ impl Mailbox {
                     h_flex()
                         .gap_3()
                         .px_6()
-                        .py_4()
+                        .h(px(56.))
+                        .flex_shrink_0()
                         .border_t_1()
                         .border_color(rgb(BORDER))
                         .child(
@@ -543,11 +736,20 @@ impl Mailbox {
                             muted(
                                 mail.reply_to
                                     .as_ref()
-                                    .map(|target| format!("回复给  {target}"))
+                                    .map(|target| {
+                                        if different {
+                                            format!("回复地址与发件人不同  ·  {target}")
+                                        } else {
+                                            format!("回复给  {target}")
+                                        }
+                                    })
                                     .unwrap_or_else(|| "无法确认单一回复地址".into()),
                             )
                             .flex_1()
-                            .truncate(),
+                            .min_w_0()
+                            .when(different, |d| d.text_color(rgb(NOTICE)))
+                            .truncate()
+                            .text_ellipsis_middle(),
                         ),
                 )
             })
@@ -580,7 +782,7 @@ impl Render for Mailbox {
                     .w_full()
                     .px_5()
                     .py_2()
-                    .bg(rgb(0xf8f9fb))
+                    .bg(rgb(WASH))
                     .border_t_1()
                     .border_color(rgb(BORDER))
                     .text_size(px(12.))

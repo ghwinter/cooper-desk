@@ -98,6 +98,7 @@ impl Mailbox {
 
     fn clear_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.folder = Folder::default();
+        self.results = None;
         self.reader = None;
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.search
@@ -234,6 +235,25 @@ impl Mailbox {
             return;
         }
         self.open_profile(0, window, cx);
+    }
+
+    // Going back to the current mailbox must not tear down the active reader.
+    // Adding or replacing a login still goes through open_profile, even at index 0.
+    pub(super) fn resume_mail(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.compose.is_some() || self.profiles.active().is_none() {
+            return;
+        }
+        self.screen = Screen::Mail;
+        self.error = false;
+        self.status = match self.folder.current() {
+            Some(mail) if mail.attachment_count > 0 => {
+                format!("有 {} 个附件，未下载。", mail.attachment_count)
+            }
+            Some(_) => "纯文本视图  ·  可选中复制".into(),
+            None if self.folder.page.is_some() => "选择一封邮件查看正文。".into(),
+            None => "请选择收件箱或已发送。".into(),
+        };
+        cx.notify();
     }
 
     pub(super) fn open_profile(

@@ -1,7 +1,7 @@
 //! Review local assistant drafts without changing the mailbox's selected letter.
 use crate::{
-    Mailbox, Screen, Source,
-    ui::{ACCENT, BORDER, MUTED, TINT, muted},
+    Mailbox, Screen, Source, reading,
+    ui::{ACCENT, BORDER, EDGE, MUTED, NOTICE, PAPER, TINT, WASH, muted},
 };
 use cooper_desk::drafts::Draft;
 use gpui_kit::{
@@ -255,7 +255,7 @@ impl Mailbox {
                     .when(active, |r| r.bg(rgb(TINT)))
                     .when(!self.busy, |r| {
                         r.cursor_pointer()
-                            .hover(|r| r.bg(rgb(if active { TINT } else { 0xf7f8fa })))
+                            .hover(|r| r.bg(rgb(if active { TINT } else { WASH })))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.select_queued(index, cx)),
                             )
@@ -267,7 +267,11 @@ impl Mailbox {
                             .py_3()
                             .gap_1()
                             .border_l_2()
-                            .border_color(rgb(if active { ACCENT } else { 0xffffff }))
+                            .border_color(if active {
+                                rgb(ACCENT).into()
+                            } else {
+                                transparent_black()
+                            })
                             .child(
                                 h_flex()
                                     .w_full()
@@ -277,12 +281,13 @@ impl Mailbox {
                                         ACCENT
                                     })))
                                     .child(div().flex_1())
-                                    .child(muted(stamp(draft.created_at))),
+                                    .child(muted(stamp(draft.created_at)).font_family("Consolas")),
                             )
                             .child(
                                 div()
                                     .truncate()
                                     .text_ellipsis_middle()
+                                    .text_size(px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(plain(&draft.original.subject)),
                             )
@@ -295,9 +300,10 @@ impl Mailbox {
             .w(relative(0.33))
             .min_w(px(305.))
             .max_w(px(440.))
+            .bg(rgb(PAPER))
             .flex_shrink_0()
             .border_r_1()
-            .border_color(rgb(BORDER))
+            .border_color(rgb(EDGE))
             .child(
                 h_flex()
                     .w_full()
@@ -360,6 +366,9 @@ impl Mailbox {
                     .child(plain(&original.subject)),
             )
             .child(muted(format!("发件邮箱    {}", mail.address)))
+            .when(reading::different_reply_address(original), |d| {
+                d.child(muted("回复地址与发件人不同，请核对收件人。").text_color(rgb(NOTICE)))
+            })
             .child(
                 div()
                     .text_color(rgb(ACCENT))

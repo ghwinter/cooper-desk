@@ -4,6 +4,7 @@ mod access;
 mod access_ui;
 mod profiles;
 mod queue;
+mod reading;
 mod ui;
 #[cfg(test)]
 mod window_tests;
@@ -34,7 +35,9 @@ struct Mailbox {
     screen: Screen,
     folder: Folder,
     search: Entity<InputState>,
+    results: Option<Vec<reading::Hit>>,
     reader: Option<Entity<TextareaState>>,
+    expanded: bool,
     compose: Option<Composer>,
     busy: bool,
     status: String,
@@ -48,13 +51,9 @@ impl Mailbox {
     fn new(source: Source, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("筛选本页的联系人、主题或正文"));
-        cx.subscribe(&search, |this, _, event, cx| {
+        cx.subscribe(&search, |this, input, event, cx| {
             if matches!(event, InputEvent::Change) {
-                this.scroll.set_offset(point(px(0.), px(0.)));
-                if this.active_draft().is_none() {
-                    this.folder.selected = None;
-                    this.reader = None;
-                }
+                this.filter_page(&input.read(cx).value());
                 cx.notify();
             }
         })
@@ -86,7 +85,9 @@ impl Mailbox {
             screen: Screen::Mail,
             folder: Folder::default(),
             search,
+            results: None,
             reader: None,
+            expanded: false,
             compose: None,
             busy: false,
             status: String::new(),
@@ -110,6 +111,7 @@ impl Mailbox {
         self.error = false;
         self.reader = None;
         self.folder = Folder::default();
+        self.results = None;
         self.screen = Screen::Mail;
         if enable {
             self.source = Source::Demo;
@@ -204,6 +206,7 @@ impl Mailbox {
                     Ok(page) => {
                         this.folder.apply(sent, index, cursor, page);
                         this.reader = None;
+                        this.results = None;
                         this.search
                             .update(cx, |state, cx| state.set_value("", window, cx));
                         this.scroll.set_offset(point(px(0.), px(0.)));
@@ -224,13 +227,14 @@ impl Mailbox {
     }
 
     fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked() {
+        if self.locked() || (self.folder.selected == Some(index) && self.reader.is_some()) {
             return;
         }
         let Some(letter) = self.folder.messages().get(index) else {
             return;
         };
         let text = letter.body.clone();
+        self.expanded = false;
         self.reader = Some(cx.new(|cx| TextareaState::new(window, cx).default_value(text)));
         self.status = if letter.attachment_count > 0 {
             format!("有 {} 个附件，未下载。", letter.attachment_count)
@@ -372,10 +376,11 @@ fn main() {
         Source::Local
     };
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(ui::DeskAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             Theme::change(ThemeMode::Light, None, cx);
+            ui::apply_theme(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit()
